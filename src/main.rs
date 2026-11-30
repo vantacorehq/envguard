@@ -746,7 +746,7 @@ fn walk(dir: &Path, excludes: &[String], out: &mut Vec<Finding>) {
     for entry in entries {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
-        if excludes.iter().any(|x| *x == name) {
+        if excludes.contains(&name) {
             continue;
         }
         let file_type = match entry.file_type() {
@@ -1022,7 +1022,7 @@ fn find_url_credentials(line: &str) -> Option<(String, String)> {
 /// Returns `(name, value)` for assignments such as `DB_PASSWORD=...`,
 /// `"api_key": "..."` or `token = '...'`.
 fn find_generic_secret(line: &str, config_style: bool) -> Option<(String, String)> {
-    let pos = line.find(|c: char| c == '=' || c == ':')?;
+    let pos = line.find(['=', ':'])?;
     let bytes = line.as_bytes();
     if bytes[pos] == b'=' {
         if pos > 0 && matches!(bytes[pos - 1], b'!' | b'<' | b'>' | b'=') {
@@ -1035,7 +1035,7 @@ fn find_generic_secret(line: &str, config_style: bool) -> Option<(String, String
 
     let left = line[..pos]
         .trim_end()
-        .trim_end_matches(|c: char| c == '"' || c == '\'' || c == '`');
+        .trim_end_matches(['"', '\'', '`']);
     let mut start = left.len();
     for (i, c) in left.char_indices().rev() {
         if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' {
@@ -1049,7 +1049,7 @@ fn find_generic_secret(line: &str, config_style: bool) -> Option<(String, String
         return None;
     }
 
-    let lname = name.to_ascii_lowercase().replace('-', "_").replace('.', "_");
+    let lname = name.to_ascii_lowercase().replace(['-', '.'], "_");
     if !SENSITIVE_WORDS.iter().any(|w| lname.contains(*w)) {
         return None;
     }
