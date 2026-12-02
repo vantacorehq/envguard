@@ -178,7 +178,14 @@ fn parse_quoted(rest: &str, quote: char) -> Result<String, String> {
         if escaped {
             match c {
                 'n' => value.push('\n'),
-                other => value.push(other),
+                'r' => value.push('\r'),
+                't' => value.push('\t'),
+                '\\' => value.push('\\'),
+                '"' => value.push('"'),
+                other => {
+                    value.push('\\');
+                    value.push(other);
+                }
             }
             escaped = false;
             continue;
@@ -278,6 +285,15 @@ mod tests {
     fn double_quote_escapes() {
         let f = parse("A=\"say \\\"hi\\\"\\n\"\n");
         assert_eq!(pairs(&f), vec![("A", "say \"hi\"\n")]);
+    }
+
+    #[test]
+    fn double_quote_escapes_preserve_unknown_sequences() {
+        let f = parse("A=\"tab\\tcr\\rslash\\\\unknown\\q\"\n");
+        assert_eq!(
+            pairs(&f),
+            vec![("A", "tab\tcr\rslash\\unknown\\q")]
+        );
     }
 
     #[test]
