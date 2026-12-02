@@ -740,7 +740,13 @@ fn walk(dir: &Path, excludes: &[String], out: &mut Vec<Finding>) {
         }
     };
 
-    let mut entries: Vec<fs::DirEntry> = read_dir.filter_map(|e| e.ok()).collect();
+    let mut entries = Vec::new();
+    for item in read_dir {
+        match item {
+            Ok(entry) => entries.push(entry),
+            Err(error) => out.push(unreadable(&display_path(dir), &error)),
+        }
+    }
     entries.sort_by_key(|e| e.file_name());
 
     for entry in entries {
@@ -751,7 +757,10 @@ fn walk(dir: &Path, excludes: &[String], out: &mut Vec<Finding>) {
         }
         let file_type = match entry.file_type() {
             Ok(t) => t,
-            Err(_) => continue,
+            Err(error) => {
+                out.push(unreadable(&display_path(&path), &error));
+                continue;
+            }
         };
         if file_type.is_symlink() {
             continue;
@@ -777,25 +786,31 @@ fn scan_file(path: &Path, out: &mut Vec<Finding>) {
         return;
     }
 
-    match fs::metadata(path) {
-        Ok(meta) => {
-            if meta.len() > MAX_FILE_BYTES {
-                return;
-            }
-        }
-        Err(e) => {
-            out.push(unreadable(&display, &e));
-            return;
-        }
-    }
+    use std::io::Read;
 
-    let bytes = match fs::read(path) {
-        Ok(b) => b,
-        Err(e) => {
-            out.push(unreadable(&display, &e));
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) => {
+            out.push(unreadable(&display, &error));
             return;
         }
     };
+    let mut bytes = Vec::new();
+    let mut limited = file.take(MAX_FILE_BYTES + 1);
+    if let Err(error) = limited.read_to_end(&mut bytes) {
+        out.push(unreadable(&display, &error));
+        return;
+    }
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        out.push(Finding::new(
+            Severity::Warning,
+            "file-too-large",
+            &display,
+            None,
+            format!("file exceeds the {} byte scan limit", MAX_FILE_BYTES),
+        ));
+        return;
+    }
 
     let head = &bytes[..bytes.len().min(8192)];
     if head.contains(&0u8) {
@@ -1399,6 +1414,16 @@ C=https://user@example.com/x
     fn redact_keeps_at_most_four_characters() {
         assert_eq!(redact("short"), "****");
         assert_eq!(redact(&fake_aws_key()), "AKIA****");
+    }
+
+    #[test]
+    fn scan_path_bounds_file_reads_and_reports_oversized_files() {
+        let root = temp_dir("oversized");
+        let path = root.join("large.txt");
+        fs::write(&path, vec![b'a'; MAX_FILE_BYTES as usize + 1]).unwrap();
+        let findings = scan_path(&root, &[]);
+        assert_eq!(rules(&findings), vec!["file-too-large"]);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
