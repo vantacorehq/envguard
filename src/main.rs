@@ -188,8 +188,14 @@ fn parse_quoted(rest: &str, quote: char) -> Result<String, String> {
             continue;
         }
         if c == quote {
-            let tail = rest[i + c.len_utf8()..].trim();
-            if tail.is_empty() || tail.starts_with('#') {
+            let tail = &rest[i + c.len_utf8()..];
+            let trimmed = tail.trim();
+            let has_leading_space = tail
+                .chars()
+                .next()
+                .map(|ch| ch.is_whitespace())
+                .unwrap_or(false);
+            if trimmed.is_empty() || (has_leading_space && trimmed.starts_with('#')) {
                 return Ok(value);
             }
             return Err("unexpected text after closing quote".to_string());
@@ -351,6 +357,14 @@ mod tests {
         let f = parse("A=\"x\" y\n");
         assert_eq!(f.issues.len(), 1);
         assert!(f.entries.is_empty());
+    }
+
+    #[test]
+    fn quoted_value_requires_whitespace_before_inline_comment() {
+        let f = parse("A=\"x\"#not-a-comment\n");
+        assert!(f.entries.is_empty());
+        assert_eq!(f.issues.len(), 1);
+        assert_eq!(f.issues[0].message, "unexpected text after closing quote");
     }
 
     #[test]
